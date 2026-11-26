@@ -96,6 +96,43 @@ pub struct SettingsView {
     /// "Any color" for the accent.
     accent_picker: Entity<ColorPickerState>,
     _accent_picker: Subscription,
+    /// The page's scroll: the index on the side jumps to a section.
+    scroll: ScrollHandle,
+    /// Section picked in the index, highlighted until the person scrolls by hand
+    /// (the last sections can't reach the top of the page).
+    toc_clicked: Option<usize>,
+}
+
+/// Width of the index column.
+const TOC_WIDTH: f32 = 200.;
+/// Below this window width the index is hidden (the page needs the room).
+const TOC_MIN_WINDOW_WIDTH: f32 = 760.;
+
+/// The page's sections, in order: their id and (in [`section_title`]) the index's name.
+/// They are the scroll container's children 1…n; child 0 is the page header.
+pub const SECTIONS: [&str; 8] = [
+    "appearance",
+    "session",
+    "browser",
+    "ssh",
+    "data",
+    "autotype",
+    "shortcuts",
+    "about",
+];
+
+/// The name of a section in the index (`t!` needs literal keys).
+fn section_title(id: &str) -> &'static str {
+    match id {
+        "appearance" => t!("settings.toc_appearance"),
+        "session" => t!("settings.toc_session"),
+        "browser" => t!("settings.toc_browser"),
+        "ssh" => t!("settings.toc_ssh"),
+        "data" => t!("settings.toc_data"),
+        "autotype" => t!("settings.toc_autotype"),
+        "shortcuts" => t!("settings.toc_shortcuts"),
+        _ => t!("settings.toc_about"),
+    }
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -169,6 +206,8 @@ impl SettingsView {
             recording: None,
             shortcut_error: None,
             focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            toc_clicked: None,
         }
     }
 
@@ -743,6 +782,88 @@ impl SettingsView {
                     ),
             )
             .child(div().flex_shrink_0().child(control))
+    }
+
+    /// Jumps to a section of the page (the index on the side).
+    pub fn go_to_section(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let ix = ix.min(SECTIONS.len() - 1);
+        self.toc_clicked = Some(ix);
+        // Child 0 is the page header.
+        self.scroll.scroll_to_top_of_item(ix + 1);
+        cx.notify();
+    }
+
+    /// The section highlighted in the index: the one picked, or the one at the top of
+    /// the page (the last one once the page is scrolled to the end).
+    pub fn current_section(&self) -> usize {
+        if let Some(ix) = self.toc_clicked {
+            return ix;
+        }
+        let max = self.scroll.max_offset().y;
+        if max > px(0.) && self.scroll.offset().y.abs() >= max - px(2.) {
+            return SECTIONS.len() - 1;
+        }
+        self.scroll
+            .top_item()
+            .saturating_sub(1)
+            .min(SECTIONS.len() - 1)
+    }
+
+    fn render_toc(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let current = self.current_section();
+        let accent = crate::appearance::accent(cx);
+        let theme = cx.theme();
+        let (fg, muted, hover, radius) = (
+            theme.foreground.opacity(0.85),
+            theme.muted_foreground,
+            theme.secondary_hover,
+            theme.radius,
+        );
+        let entries = SECTIONS.iter().enumerate().map(|(ix, id)| {
+            let selected = ix == current;
+            let title = section_title(id);
+            h_flex()
+                .id(SharedString::from(format!("settings-toc-{id}")))
+                .test_support()
+                .role(Role::Button)
+                .aria_label(SharedString::from(title))
+                .relative()
+                .w_full()
+                .px_3()
+                .py_1()
+                .rounded(radius)
+                .text_sm()
+                .cursor_pointer()
+                .when(selected, |el| {
+                    el.text_color(accent)
+                        .font_semibold()
+                        .child(crate::motion::accent_bar(
+                            crate::motion::key("settings-toc", id),
+                            accent,
+                        ))
+                })
+                .when(!selected, |el| el.text_color(fg).hover(|el| el.bg(hover)))
+                .active(|el| el.opacity(0.7))
+                .child(div().truncate().child(title))
+                .on_click(cx.listener(move |this, _, _, cx| this.go_to_section(ix, cx)))
+        });
+        v_flex()
+            .id("settings-toc")
+            .flex_shrink_0()
+            .w(px(TOC_WIDTH))
+            .h_full()
+            .pt(px(88.))
+            .pl_6()
+            .gap_0p5()
+            .child(
+                div()
+                    .px_3()
+                    .pb_1()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t!("settings.toc_title")),
+            )
+            .children(entries)
     }
 
     fn group(title: &'static str, rows: Vec<Div>, cx: &App) -> Div {
@@ -1563,6 +1684,48 @@ impl Render for SettingsView {
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::Close))),
         );
 
+        // The page: the header, then one child per section (in [`SECTIONS`] order),
+        // as direct children of the scroll container so the index can jump to them.
+        let sections = [
+            appearance_group,
+            session_group,
+            browser_group,
+            ssh_group,
+            data_group,
+            autotype_group,
+            shortcuts_group,
+            about_group,
+        ];
+        let column = |el: Div| el.w_full().max_w(px(680.)).px_8();
+        let page = div()
+            .id("settings")
+            .test_support()
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .h_full()
+            .min_w_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .items_center()
+            .py_10()
+            .gap_8()
+            // Scrolling by hand: the index follows the page again.
+            .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| {
+                this.toc_clicked = None;
+                cx.notify();
+            }))
+            .child(column(div().child(header)))
+            .children(SECTIONS.iter().zip(sections).map(|(id, group)| {
+                column(div())
+                    .id(SharedString::from(format!("settings-section-{id}")))
+                    .test_support()
+                    .child(group)
+            }));
+        // The index, like a long article's: always visible, highlights where you are.
+        let show_toc = window.viewport_size().width >= px(TOC_MIN_WINDOW_WIDTH);
+        let toc = show_toc.then(|| self.render_toc(cx));
+
         div()
             .relative()
             .size_full()
@@ -1576,26 +1739,7 @@ impl Render for SettingsView {
             }))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(
-                div().id("settings").size_full().overflow_y_scroll().child(
-                    v_flex()
-                        .w_full()
-                        .max_w(px(680.))
-                        .mx_auto()
-                        .px_8()
-                        .py_10()
-                        .gap_8()
-                        .child(header)
-                        .child(appearance_group)
-                        .child(session_group)
-                        .child(browser_group)
-                        .child(ssh_group)
-                        .child(data_group)
-                        .child(autotype_group)
-                        .child(shortcuts_group)
-                        .child(about_group),
-                ),
-            )
+            .child(h_flex().size_full().children(toc).child(page))
             .child(back)
     }
 }

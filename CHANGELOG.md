@@ -5,6 +5,12 @@ Every change that matters to Scout Vault users. The format follows
 [Semantic Versioning](https://semver.org/). Downloads are on the
 [GitHub Releases](https://github.com/qedrohenrique/scout-vault/releases) page.
 
+## [Unreleased]
+
+### Added
+- **Settings has an index** on the side, like a long article's: click a section to jump to it;
+  the section you're reading stays highlighted. Hidden in narrow windows.
+
 ## [0.14.0] - 2026-11-25
 
 ### Security

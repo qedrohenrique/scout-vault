@@ -950,6 +950,75 @@ fn confirm_autotype_hud(cx: &mut TestAppContext, app: &Entity<ScoutVaultApp>) {
         .unwrap();
 }
 
+/// Settings has an index on the side, like a long article's: a click jumps to the
+/// section and highlights it.
+#[gpui_kit::test]
+fn settings_index_jumps_to_a_section(cx: &mut TestAppContext) {
+    use scout_vault_app::settings_view::SECTIONS;
+    let (handle, app) = open_app(cx, Some(unlocked_fixture()));
+    cx.update_window(handle, |_, window, cx| {
+        app.update(cx, |app, cx| app.open_settings(window, cx));
+        window.render_frame(cx);
+        for id in SECTIONS {
+            assert!(
+                window.try_find(format!("settings-toc-{id}")).is_some(),
+                "index entry {id}"
+            );
+        }
+        assert_eq!(
+            window.find("settings-toc-appearance").label(),
+            Some("Aparência")
+        );
+    })
+    .unwrap();
+    let view = cx.update(|cx| app.read(cx).settings_view().unwrap().clone());
+    cx.update(|cx| assert_eq!(view.read(cx).current_section(), 0));
+
+    let page_top = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, _| {
+            window.find("settings").bounds().top()
+        })
+        .unwrap()
+    };
+    let section_top = |cx: &mut TestAppContext, id: &str| {
+        let id = format!("settings-section-{id}");
+        cx.update_window(handle, |_, window, _| window.find(id).bounds().top())
+            .unwrap()
+    };
+    let before = section_top(cx, "ssh");
+    assert!(
+        before > page_top(cx) + px(700.),
+        "SSH starts below the fold"
+    );
+
+    cx.update_window(handle, |_, window, cx| {
+        window.click("settings-toc-ssh", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    let after = section_top(cx, "ssh");
+    let top = page_top(cx);
+    assert!(
+        after >= top - px(1.) && after <= top + px(2.),
+        "SSH at the top of the page: {after:?} vs {top:?}"
+    );
+    cx.update(|cx| assert_eq!(view.read(cx).current_section(), 3));
+
+    // The last section can't reach the top, but is still the one highlighted.
+    cx.update_window(handle, |_, window, cx| {
+        window.click("settings-toc-about", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(view.read(cx).current_section(), SECTIONS.len() - 1));
+    assert!(
+        section_top(cx, "about") < page_top(cx) + px(720.),
+        "About in view"
+    );
+}
+
 /// An attachment whose name (chosen by whoever attached it, maybe someone else in a shared
 /// organization) is a program, script or shortcut is never opened — not even fetched.
 #[gpui_kit::test]
