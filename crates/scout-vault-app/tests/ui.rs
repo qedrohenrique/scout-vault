@@ -2067,6 +2067,78 @@ fn sidebar_sections_collapse_and_entries_take_custom_icons(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn folders_reorder_from_their_menu_and_only_the_menu_scrolls(cx: &mut TestAppContext) {
+    use scout_vault_core::vault::Folder;
+    let (_dir, store) = file_store("folder-order");
+    cx.update(gpui_kit::init);
+    let mut unlocked = unlocked_fixture();
+    // Enough folders for the sidebar to scroll.
+    for (id, name) in [("f-a", "Alfa"), ("f-b", "Bravo"), ("f-c", "Charlie")]
+        .into_iter()
+        .map(|(i, n)| (i.to_owned(), n.to_owned()))
+        .chain((0..30).map(|n| (format!("f-z{n:02}"), format!("Zulu {n:02}"))))
+    {
+        unlocked.vault.folders.push(Folder { id, name });
+    }
+    let (handle, app) = open_with_store(cx, &store, Some(unlocked));
+    let vault = cx.update(|cx| app.read(cx).vault_view().cloned().unwrap());
+    let top = |window: &mut gpui_kit::Window, id: &str| window.find(id.to_owned()).bounds().top();
+
+    // Alphabetical at first (the fixture's "Bancos" sits between Alfa and Bravo);
+    // "Bravo" goes up from its menu, above "Bancos".
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(top(window, "filter-folder-folder-1") < top(window, "filter-folder-f-b"));
+        window.right_click("filter-folder-f-b", cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("folder-move-up", cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(top(window, "filter-folder-f-b") < top(window, "filter-folder-folder-1"));
+        assert!(top(window, "filter-folder-f-a") < top(window, "filter-folder-f-b"));
+    })
+    .unwrap();
+    let saved = store.load().folder_order;
+    assert_eq!(&saved[..4], ["f-a", "f-b", "folder-1", "f-c"]);
+    cx.update(|cx| assert_eq!(vault.read(cx).folder_order(), saved.as_slice()));
+
+    // The wheel over the icon grid scrolls the grid, not the sidebar behind it (on
+    // an entry near the top, so its menu is on screen).
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.right_click("filter-login", cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("sidebar-icon-menu-filter-login").is_some());
+        let sidebar_before = top(window, "section-folders");
+        let icon_before = top(window, "sidebar-icon-rocket");
+        window.scroll(
+            "sidebar-icon-grid",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-80.))),
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(
+            top(window, "sidebar-icon-rocket") < icon_before,
+            "the grid scrolled"
+        );
+        assert_eq!(
+            top(window, "section-folders"),
+            sidebar_before,
+            "the sidebar stayed"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn the_star_favorites_an_item_from_its_detail(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (handle, app) = open_app(cx, Some(unlocked_fixture()));

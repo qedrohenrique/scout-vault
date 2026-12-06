@@ -43,6 +43,8 @@ pub enum VaultEvent {
     SidebarChanged {
         collapsed: Vec<String>,
         icons: std::collections::HashMap<String, crate::item_icons::CustomIcon>,
+        /// Folder ids in the order the person chose.
+        folder_order: Vec<String>,
     },
     /// Some item's icon changed: all choices, to store.
     IconsChanged(std::collections::HashMap<String, crate::item_icons::CustomIcon>),
@@ -489,6 +491,8 @@ pub struct VaultView {
     sidebar_icons: std::collections::HashMap<String, crate::item_icons::CustomIcon>,
     /// The sidebar entry whose icon menu is open.
     sidebar_icon_menu: Option<String>,
+    /// Folder ids in the order the person chose (empty = alphabetical).
+    folder_order: Vec<String>,
     /// Search box of the icon pickers (the item's and the sidebar's).
     icon_search: Entity<InputState>,
     /// A picker just opened: the next draw empties the search and focuses it.
@@ -603,6 +607,7 @@ impl VaultView {
             collapsed: HashSet::new(),
             sidebar_icons: Default::default(),
             sidebar_icon_menu: None,
+            folder_order: Vec::new(),
             icon_search,
             icon_search_reset: false,
             _icon_search_sub,
@@ -1161,6 +1166,26 @@ impl VaultView {
         self.sidebar_icons = icons;
     }
 
+    /// The folders' order as the person left it (from the settings).
+    pub fn set_folder_order(&mut self, order: Vec<String>) {
+        self.folder_order = order;
+    }
+
+    pub fn folder_order(&self) -> &[String] {
+        &self.folder_order
+    }
+
+    /// Moves a folder one place up or down among its siblings (remembered).
+    pub fn move_folder_order(&mut self, folder_id: &str, up: bool, cx: &mut Context<Self>) {
+        let folders = &self.list.read(cx).delegate().vault().folders;
+        if let Some(order) = crate::dnd::reorder_folder(folders, &self.folder_order, folder_id, up)
+        {
+            self.folder_order = order;
+            self.emit_sidebar(cx);
+            cx.notify();
+        }
+    }
+
     pub fn is_collapsed(&self, section: &str) -> bool {
         self.collapsed.contains(section)
     }
@@ -1171,6 +1196,7 @@ impl VaultView {
         cx.emit(VaultEvent::SidebarChanged {
             collapsed,
             icons: self.sidebar_icons.clone(),
+            folder_order: self.folder_order.clone(),
         });
     }
 
@@ -1392,6 +1418,19 @@ impl VaultView {
                     })),
             );
         }
+        // Folders: move up / down among their siblings.
+        let folder_id = entry.strip_prefix("filter-folder-").map(str::to_owned);
+        let (can_up, can_down) = folder_id
+            .as_deref()
+            .map(|id| {
+                crate::dnd::can_reorder(
+                    &self.list.read(cx).delegate().vault().folders,
+                    &self.folder_order,
+                    id,
+                )
+            })
+            .unwrap_or((false, false));
+        let (up_id, down_id) = (folder_id.clone(), folder_id.clone());
         let entry_id = entry.to_owned();
         let closing = entry.to_owned();
         motion::rise(
@@ -1407,11 +1446,52 @@ impl VaultView {
                 .border_color(border)
                 .bg(bg)
                 .shadow_md()
+                // Under the mouse, only the menu scrolls: without this the wheel also
+                // reaches the sidebar behind it, and both move together.
+                .occlude()
+                // The search, and for folders the order buttons beside it: at the top,
+                // visible even when the folder is low in the sidebar.
                 .child(
-                    Input::new(&self.icon_search)
-                        .id("sidebar-icon-search")
-                        .small()
-                        .prefix(Icon::new(IconName::Search).small()),
+                    h_flex()
+                        .gap_1()
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                Input::new(&self.icon_search)
+                                    .id("sidebar-icon-search")
+                                    .small()
+                                    .prefix(Icon::new(IconName::Search).small()),
+                            ),
+                        )
+                        .when(folder_id.is_some(), |el| {
+                            el.child(
+                                Button::new("folder-move-up")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::ArrowUp)
+                                    .accessibility_label(t!("vault.folder_move_up"))
+                                    .tooltip(t!("vault.folder_move_up"))
+                                    .disabled(!can_up)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(id) = &up_id {
+                                            this.move_folder_order(id, true, cx)
+                                        }
+                                    })),
+                            )
+                            .child(
+                                Button::new("folder-move-down")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::ArrowDown)
+                                    .accessibility_label(t!("vault.folder_move_down"))
+                                    .tooltip(t!("vault.folder_move_down"))
+                                    .disabled(!can_down)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(id) = &down_id {
+                                            this.move_folder_order(id, false, cx)
+                                        }
+                                    })),
+                            )
+                        }),
                 )
                 .when(shown == 0, |el| {
                     el.child(
@@ -1426,13 +1506,14 @@ impl VaultView {
                 .child(
                     div()
                         .id("sidebar-icon-grid")
+                        .test_support()
                         .max_h(px(220.))
                         .overflow_y_scroll()
                         .child(grid),
                 )
                 .child(colors)
                 .child(
-                    h_flex().justify_end().child(
+                    h_flex().gap_1().child(div().flex_1()).child(
                         Button::new("sidebar-icon-reset")
                             .ghost()
                             .xsmall()
@@ -2950,7 +3031,7 @@ impl VaultView {
             .iter()
             .map(|c| (c.id.clone(), c.organization_id.clone(), c.name.clone()))
             .collect();
-        let folders = crate::dnd::folder_rows(&vault.folders);
+        let folders = crate::dnd::folder_rows_ordered(&vault.folders, &self.folder_order);
 
         let mut nav = v_flex()
             .id("vault-filters")

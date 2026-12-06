@@ -652,6 +652,8 @@
   "vault.files_attached": "Arquivos anexados.",
   "vault.folder_created": "Pasta criada.",
   "vault.folder_deleted": "Pasta apagada. Os itens foram para Sem pasta.",
+  "vault.folder_move_down": "Mover para baixo",
+  "vault.folder_move_up": "Mover para cima",
   "vault.folder_moved": "Pasta movida.",
   "vault.folder_moved_to": "Pasta movida para {parent}",
   "vault.folder_moved_top": "Pasta movida para o topo",

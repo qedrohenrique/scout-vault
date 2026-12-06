@@ -47,6 +47,8 @@ gpui_kit::assets::icon_assets!(
         ChevronRight,
         Github,
         Upload,
+        ArrowUp,
+        ArrowDown,
         // Icons that can be chosen for an item (item_icons.rs).
         Gamepad2,
         Swords,
@@ -190,6 +192,8 @@ mod tests {
         IconName::ChevronRight,
         IconName::Github,
         IconName::Upload,
+        IconName::ArrowUp,
+        IconName::ArrowDown,
     ];
 
     /// No icon used in code (`IconName::…`) may be missing from `USED` (and therefore from the binary).

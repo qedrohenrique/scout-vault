@@ -5,6 +5,18 @@ Every change that matters to Scout Vault users. The format follows
 [Semantic Versioning](https://semver.org/). Downloads are on the
 [GitHub Releases](https://github.com/qedrohenrique/scout-vault/releases) page.
 
+## [0.16.0] - 2026-12-06
+
+### Added
+- **Reorder your folders**: right-click a folder in the sidebar and use the up/down arrows
+  next to the icon search to move it above or below its neighbors (subfolders move with
+  their folder and are ordered among themselves). The order is kept on this computer;
+  new folders go at the end of their level, alphabetically.
+
+### Fixed
+- Scrolling the icon menu of a sidebar entry no longer scrolls the sidebar behind it too:
+  only what's under the mouse scrolls.
+
 ## [0.15.0] - 2026-12-06
 
 ### Added

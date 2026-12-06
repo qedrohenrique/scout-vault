@@ -78,50 +78,119 @@ pub struct FolderRow {
     pub depth: usize,
 }
 
-/// Folders in tree order. A name "A/B" goes inside "A" when "A"
+/// Folders in tree order, alphabetical. A name "A/B" goes inside "A" when "A"
 /// exists; if it doesn't, it shows up with the full name.
 pub fn folder_rows(folders: &[Folder]) -> Vec<FolderRow> {
-    let mut sorted: Vec<&Folder> = folders.iter().collect();
-    // Sort by segment ("A/B" right after "A", before "A B").
-    sorted.sort_by_key(|f| {
-        f.name
-            .split('/')
-            .map(|s| s.to_lowercase())
-            .collect::<Vec<_>>()
-    });
-    sorted
-        .into_iter()
-        .map(|f| {
-            let (depth, label) = place_of(folders, f);
-            FolderRow {
-                id: f.id.clone(),
-                label,
-                depth,
-            }
-        })
-        .collect()
+    folder_rows_ordered(folders, &[])
 }
 
-/// (depth, name relative to the closest existing parent folder)
-fn place_of(folders: &[Folder], folder: &Folder) -> (usize, String) {
-    let name = folder.name.as_str();
-    let mut depth = 0;
-    let mut parent_len = None;
-    for (i, _) in name.match_indices('/') {
-        let prefix = &name[..i];
-        if folders
-            .iter()
-            .any(|f| f.id != folder.id && f.name == prefix)
-        {
-            depth += 1;
-            parent_len = Some(i);
+/// Folders in tree order, siblings in the order the person chose (`order`: folder
+/// ids, kept on this computer; Bitwarden folders have no order). Folders missing
+/// from `order` (new ones) go after the ordered ones, alphabetically.
+pub fn folder_rows_ordered(folders: &[Folder], order: &[String]) -> Vec<FolderRow> {
+    let mut rows = Vec::with_capacity(folders.len());
+    push_children(folders, order, None, &mut rows);
+    rows
+}
+
+fn push_children(
+    folders: &[Folder],
+    order: &[String],
+    parent: Option<&str>,
+    rows: &mut Vec<FolderRow>,
+) {
+    for folder in siblings(folders, order, parent) {
+        let (depth, label, _) = place_of(folders, folder);
+        rows.push(FolderRow {
+            id: folder.id.clone(),
+            label,
+            depth,
+        });
+        push_children(folders, order, Some(&folder.id), rows);
+    }
+}
+
+/// The folders whose closest existing parent is `parent` (`None` = top level),
+/// in display order.
+fn siblings<'a>(folders: &'a [Folder], order: &[String], parent: Option<&str>) -> Vec<&'a Folder> {
+    let mut found: Vec<&Folder> = folders
+        .iter()
+        .filter(|f| place_of(folders, f).2.as_deref() == parent)
+        .collect();
+    found.sort_by_key(|f| {
+        (
+            order
+                .iter()
+                .position(|id| *id == f.id)
+                .unwrap_or(usize::MAX),
+            place_of(folders, f).1.to_lowercase(),
+        )
+    });
+    found
+}
+
+/// Moves a folder one place up (`up`) or down among its siblings. Returns the new
+/// order of every folder, or `None` if it's already first/last.
+pub fn reorder_folder(
+    folders: &[Folder],
+    order: &[String],
+    folder_id: &str,
+    up: bool,
+) -> Option<Vec<String>> {
+    let folder = folders.iter().find(|f| f.id == folder_id)?;
+    let parent = place_of(folders, folder).2;
+    let mut group: Vec<String> = siblings(folders, order, parent.as_deref())
+        .into_iter()
+        .map(|f| f.id.clone())
+        .collect();
+    let at = group.iter().position(|id| id == folder_id)?;
+    let to = if up { at.checked_sub(1)? } else { at + 1 };
+    if to >= group.len() {
+        return None;
+    }
+    group.swap(at, to);
+    // Every folder in its current place, with this group's new order: the order
+    // is complete from now on, so the other groups don't move.
+    let mut next = Vec::with_capacity(folders.len());
+    for row in folder_rows_ordered(folders, order) {
+        if group.contains(&row.id) {
+            if !next.iter().any(|id| group.contains(id)) {
+                next.extend(group.iter().cloned());
+            }
+        } else {
+            next.push(row.id);
         }
     }
-    let label = match parent_len {
-        Some(i) => name[i + 1..].to_owned(),
-        None => name.to_owned(),
-    };
-    (depth, label)
+    Some(next)
+}
+
+/// Can move up / down among its siblings.
+pub fn can_reorder(folders: &[Folder], order: &[String], folder_id: &str) -> (bool, bool) {
+    (
+        reorder_folder(folders, order, folder_id, true).is_some(),
+        reorder_folder(folders, order, folder_id, false).is_some(),
+    )
+}
+
+/// (depth, name relative to the closest existing parent folder, that parent's id)
+fn place_of(folders: &[Folder], folder: &Folder) -> (usize, String, Option<String>) {
+    let name = folder.name.as_str();
+    let mut depth = 0;
+    let mut parent = None;
+    for (i, _) in name.match_indices('/') {
+        let prefix = &name[..i];
+        if let Some(p) = folders
+            .iter()
+            .find(|f| f.id != folder.id && f.name == prefix)
+        {
+            depth += 1;
+            parent = Some((i, p.id.clone()));
+        }
+    }
+    match parent {
+        Some((i, id)) => (depth, name[i + 1..].to_owned(), Some(id)),
+        None => (depth, name.to_owned(), None),
+    }
 }
 
 /// Why a folder can't go where it was dropped.
@@ -163,7 +232,7 @@ pub fn move_folder(
             return Err(MoveError::IntoItself);
         }
     }
-    let (_, label) = place_of(folders, folder);
+    let (_, label, _) = place_of(folders, folder);
     let new = match target_name {
         Some(t) => format!("{t}/{label}"),
         None => label,
@@ -192,7 +261,9 @@ pub fn move_folder(
 
 #[cfg(test)]
 mod tests {
-    use super::{folder_rows, move_folder, MoveError};
+    use super::{
+        can_reorder, folder_rows, folder_rows_ordered, move_folder, reorder_folder, MoveError,
+    };
     use scout_vault_core::vault::Folder;
 
     fn f(id: &str, name: &str) -> Folder {
@@ -200,6 +271,41 @@ mod tests {
             id: id.into(),
             name: name.into(),
         }
+    }
+
+    #[test]
+    fn folders_move_up_and_down_among_their_siblings() {
+        let folders = vec![
+            f("t", "Trabalho"),
+            f("c", "Trabalho/Clientes"),
+            f("i", "Trabalho/Interno"),
+            f("p", "Pessoal"),
+            f("b", "Bancos"),
+        ];
+        let ids = |order: &[String]| -> Vec<String> {
+            folder_rows_ordered(&folders, order)
+                .into_iter()
+                .map(|r| r.id)
+                .collect()
+        };
+        assert_eq!(ids(&[]), ["b", "p", "t", "c", "i"]);
+        // "Trabalho" up, above "Pessoal": its subfolders go along.
+        let order = reorder_folder(&folders, &[], "t", true).unwrap();
+        assert_eq!(ids(&order), ["b", "t", "c", "i", "p"]);
+        // A subfolder only moves among the subfolders of the same folder.
+        let order = reorder_folder(&folders, &order, "i", true).unwrap();
+        assert_eq!(ids(&order), ["b", "t", "i", "c", "p"]);
+        assert_eq!(reorder_folder(&folders, &order, "i", true), None);
+        assert_eq!(can_reorder(&folders, &order, "b"), (false, true));
+        assert_eq!(can_reorder(&folders, &order, "p"), (true, false));
+        // A new folder (not in the order yet) goes after the ordered ones.
+        let mut more = folders.clone();
+        more.push(f("a", "Amigos"));
+        let rows: Vec<String> = folder_rows_ordered(&more, &order)
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(rows, ["b", "t", "i", "c", "p", "a"]);
     }
 
     #[test]

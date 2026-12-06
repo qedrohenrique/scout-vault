@@ -652,6 +652,8 @@
   "vault.files_attached": "Files attached.",
   "vault.folder_created": "Folder created.",
   "vault.folder_deleted": "Folder deleted. Its items moved to No folder.",
+  "vault.folder_move_down": "Move down",
+  "vault.folder_move_up": "Move up",
   "vault.folder_moved": "Folder moved.",
   "vault.folder_moved_to": "Folder moved to {parent}",
   "vault.folder_moved_top": "Folder moved to the top",
