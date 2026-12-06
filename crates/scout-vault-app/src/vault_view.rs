@@ -1315,20 +1315,48 @@ impl VaultView {
         let accent = appearance::accent(cx);
         let current = self.sidebar_icons.get(entry).cloned().unwrap_or_default();
         let query = self.icon_search.read(cx).value().to_string();
+        // (stored name, element id, icon, label): the generic icons, then the brands,
+        // the same ones the item picker offers.
+        let choices = crate::item_icons::CHOICES
+            .iter()
+            .filter(|(name, _)| {
+                crate::item_icons::matches(&query, &crate::item_icons::search_text(name))
+            })
+            .map(|(name, icon)| {
+                (
+                    (*name).to_owned(),
+                    format!("sidebar-icon-{name}"),
+                    crate::item_icons::ItemIcon::from(*icon),
+                    (*name).to_owned(),
+                )
+            })
+            .chain(
+                crate::item_icons::BRANDS
+                    .iter()
+                    .filter(|b| {
+                        crate::item_icons::matches(&query, &crate::item_icons::brand_search_text(b))
+                    })
+                    .map(|b| {
+                        (
+                            crate::item_icons::brand_choice_name(b.slug),
+                            format!("sidebar-icon-brand-{}", b.slug),
+                            crate::item_icons::ItemIcon::Brand(b.slug),
+                            b.name.to_owned(),
+                        )
+                    }),
+            );
         let mut shown = 0;
         let mut grid = h_flex().flex_wrap().gap_0p5();
-        for (name, icon) in crate::item_icons::CHOICES.iter().filter(|(name, _)| {
-            crate::item_icons::matches(&query, &crate::item_icons::search_text(name))
-        }) {
+        for (name, id, icon, label) in choices {
             shown += 1;
-            let chosen = current.icon == *name;
+            let chosen = current.icon == name;
             let entry_id = entry.to_owned();
             grid = grid.child(
                 div()
-                    .id(SharedString::from(format!("sidebar-icon-{name}")))
+                    .id(SharedString::from(id))
                     .test_support()
                     .role(Role::Button)
-                    .aria_label(SharedString::from(*name))
+                    .aria_label(SharedString::from(label))
                     .size(px(26.))
                     .flex()
                     .items_center()
@@ -1337,9 +1365,9 @@ impl VaultView {
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .when(chosen, |el| el.bg(accent.opacity(0.18)).text_color(accent))
-                    .child(Icon::new(*icon).small())
+                    .child(Icon::new(icon).small())
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_sidebar_icon(&entry_id, Some(name), cx)
+                        this.set_sidebar_icon(&entry_id, Some(&name), cx)
                     })),
             );
         }
@@ -1395,7 +1423,13 @@ impl VaultView {
                             .child(t!("icons.no_match", q = query.trim())),
                     )
                 })
-                .child(grid)
+                .child(
+                    div()
+                        .id("sidebar-icon-grid")
+                        .max_h(px(220.))
+                        .overflow_y_scroll()
+                        .child(grid),
+                )
                 .child(colors)
                 .child(
                     h_flex().justify_end().child(
@@ -2722,13 +2756,8 @@ impl VaultView {
         let custom = self.sidebar_icons.get(id.as_ref()).cloned();
         let icon = custom
             .as_ref()
-            .and_then(|c| {
-                crate::item_icons::CHOICES
-                    .iter()
-                    .find(|(n, _)| *n == c.icon)
-            })
-            .map(|(_, i)| *i)
-            .unwrap_or(icon);
+            .and_then(|c| crate::item_icons::icon_by_name(&c.icon))
+            .unwrap_or(icon.into());
         let icon_color = custom
             .as_ref()
             .and_then(|c| c.color.as_deref())

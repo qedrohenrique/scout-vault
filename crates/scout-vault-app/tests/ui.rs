@@ -2238,6 +2238,29 @@ fn icon_pickers_search_by_name(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert!(window.try_find("sidebar-icon-rocket").is_some());
         assert!(window.try_find("sidebar-icon-globe").is_none());
+        // The brands too, as in the item picker.
+        for _ in 0.."foguete".len() {
+            window.press("backspace", cx);
+        }
+        window.input("github", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("sidebar-icon-brand-github").is_some());
+        assert!(window.try_find("sidebar-icon-rocket").is_none());
+        window.click("sidebar-icon-brand-github", cx);
+    })
+    .unwrap();
+    cx.update(|cx| {
+        assert_eq!(
+            vault
+                .read(cx)
+                .sidebar_icon("filter-login")
+                .map(|c| c.icon.as_str()),
+            Some("brand:github")
+        )
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("filter-login").is_some());
     })
     .unwrap();
 }

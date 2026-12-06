@@ -5,11 +5,13 @@ Every change that matters to Scout Vault users. The format follows
 [Semantic Versioning](https://semver.org/). Downloads are on the
 [GitHub Releases](https://github.com/qedrohenrique/scout-vault/releases) page.
 
-## [Unreleased]
+## [0.15.0] - 2026-12-06
 
 ### Added
 - **Settings has an index** on the side, like a long article's: click a section to jump to it;
   the section you're reading stays highlighted. Hidden in narrow windows.
+- **Brand icons for folders and the sidebar**: the icon menu of a folder or filter offers the
+  same brands as the item picker (Google, GitHub, YouTube…), searchable by name.
 
 ## [0.14.0] - 2026-11-25
 
