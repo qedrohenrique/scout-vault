@@ -195,6 +195,10 @@ pub fn encrypt_item(
             login.password = enc.opt(new_password.as_deref())?;
             login.totp = enc.opt(l.totp.as_ref().map(|s| s.expose()))?;
 
+            // The server still sends the legacy `uri` (the first website). Sent back,
+            // the Bitwarden server adds it to `uris` again: every save would
+            // duplicate the first website. `uris` alone carries the list.
+            login.extra.remove("uri");
             let old_uris = login.uris.take().unwrap_or_default();
             let mut uris = Vec::new();
             for (i, uri) in l
@@ -375,6 +379,22 @@ mod tests {
         sync.ciphers[base_ix]
             .extra
             .insert("collectionIds".into(), json!(["c1"]));
+        // The server also sends the legacy `uri` with the first website.
+        let first = sync.ciphers[base_ix]
+            .login
+            .as_ref()
+            .unwrap()
+            .uris
+            .as_ref()
+            .unwrap()[0]
+            .uri
+            .clone();
+        sync.ciphers[base_ix]
+            .login
+            .as_mut()
+            .unwrap()
+            .extra
+            .insert("uri".into(), json!(first));
         let base = sync.ciphers[base_ix].clone();
 
         let mut item = vault
@@ -410,6 +430,8 @@ mod tests {
         assert_eq!(l.password.unwrap().expose(), "outra-senha");
         assert_eq!(l.username.as_deref(), Some("pessoa"));
         assert_eq!(l.uris, ["https://novo.example.com"]);
+        // The legacy `uri` doesn't go back: the server would add it to the list again.
+        assert!(raw.login.as_ref().unwrap().extra.get("uri").is_none());
         // Custom field preserved and still readable.
         assert_eq!(back.fields[0].value.as_ref().unwrap().expose(), "1234");
 
