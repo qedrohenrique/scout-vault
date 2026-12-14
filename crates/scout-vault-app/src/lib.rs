@@ -117,6 +117,9 @@ pub fn run() {
                     size(px(1100.), px(720.)),
                     cx,
                 ))),
+                // Born hidden in the tray: the window opens asynchronously and
+                // shouldn't flash on screen before `hide_window` runs.
+                show: !hidden,
                 ..base
             };
             let opening = gpui_kit::open_window(options, cx, |window, cx| {
