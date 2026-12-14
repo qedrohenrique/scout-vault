@@ -119,16 +119,20 @@ pub fn run() {
                 ))),
                 ..base
             };
-            let handle = gpui_kit::open_window(options, cx, |window, cx| {
+            let opening = gpui_kit::open_window(options, cx, |window, cx| {
                 cx.new(|cx| {
                     app::ScoutVaultApp::new(settings::SettingsStore::default_location(), window, cx)
                 })
+            });
+            // The window opens asynchronously; hiding it waits until it exists.
+            cx.spawn(async move |cx| {
+                let handle = opening.await.expect("falha ao abrir a janela");
+                if hidden {
+                    let _ = handle
+                        .0
+                        .update(cx, |_, window, _| tray::hide_window(window));
+                }
             })
-            .expect("falha ao abrir a janela");
-            if hidden {
-                let _ = handle
-                    .0
-                    .update(cx, |_, window, _| tray::hide_window(window));
-            }
+            .detach();
         });
 }

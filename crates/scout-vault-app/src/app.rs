@@ -106,6 +106,8 @@ pub struct ScoutVaultApp {
     quick_tx: std::sync::mpsc::Sender<Request>,
     /// Open quick search window and the app to type into.
     quick_search: Option<(AnyWindowHandle, Entity<crate::quick_search::QuickSearch>)>,
+    /// Quick search window still opening (dropping it cancels the open).
+    quick_search_opening: Option<Task<()>>,
     quick_target: Option<Request>,
     autotype_tx: std::sync::mpsc::Sender<Request>,
     /// Browser pipe server (dropping it turns it off).
@@ -116,6 +118,8 @@ pub struct ScoutVaultApp {
     tray_tx: tokio::sync::mpsc::UnboundedSender<crate::tray::Command>,
     /// Tray right-click menu, if open.
     tray_menu: Option<(AnyWindowHandle, Entity<crate::tray_menu::TrayMenu>)>,
+    /// Tray menu still opening (dropping it cancels the open).
+    tray_menu_opening: Option<Task<()>>,
     typer: Typer,
     _autotype_task: Task<()>,
     /// Listener for Windows lock/sleep (real app only).
@@ -370,12 +374,14 @@ impl ScoutVaultApp {
             hotkeys_paused: false,
             quick_tx,
             quick_search: None,
+            quick_search_opening: None,
             quick_target: None,
             browser_server: None,
             browser_tx,
             tray: None,
             tray_tx,
             tray_menu: None,
+            tray_menu_opening: None,
             _tray_task: tray_task,
             typer: autotype::system_typer(),
             _autotype_task: autotype_task,
@@ -1037,25 +1043,31 @@ impl ScoutVaultApp {
             ..Default::default()
         };
         let tx = self.tray_tx.clone();
-        let opened = gpui_kit::open_window(options, cx, |window, cx| {
+        let opening = gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| crate::tray_menu::TrayMenu::new(state, tx, window, cx))
         });
-        match opened {
-            Ok((handle, view)) => {
-                handle
-                    .update(cx, |_, window, cx| {
-                        crate::tray::frameless(window);
-                        transparent_root(window, cx);
-                        window.activate_window()
-                    })
-                    .ok();
-                self.tray_menu = Some((handle, view));
-            }
-            Err(e) => crate::toast::error(t!("app.menu_failed", e = e), cx),
-        }
+        self.tray_menu_opening = Some(cx.spawn(async move |this, cx| {
+            let opened = opening.await;
+            this.update(cx, |this, cx| match opened {
+                Ok((handle, view)) => {
+                    handle
+                        .update(cx, |_, window, cx| {
+                            crate::tray::frameless(window);
+                            transparent_root(window, cx);
+                            window.activate_window()
+                        })
+                        .ok();
+                    this.tray_menu = Some((handle, view));
+                }
+                Err(e) => crate::toast::error(t!("app.menu_failed", e = e), cx),
+            })
+            .ok();
+        }));
     }
 
     fn close_tray_menu(&mut self, cx: &mut App) {
+        // A menu still opening is cancelled, so it doesn't show up after closing.
+        self.tray_menu_opening = None;
         if let Some((handle, _)) = self.tray_menu.take() {
             handle
                 .update(cx, |_, window, _| window.remove_window())
@@ -1493,24 +1505,30 @@ impl ScoutVaultApp {
             ..Default::default()
         };
         let tx = self.tray_tx.clone();
-        let opened =
+        let opening =
             gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| build(tx, window, cx)));
-        match opened {
-            Ok((handle, view)) => {
-                handle
-                    .update(cx, |_, window, cx| {
-                        crate::tray::frameless(window);
-                        transparent_root(window, cx);
-                        window.activate_window()
-                    })
-                    .ok();
-                self.quick_search = Some((handle, view));
-            }
-            Err(e) => crate::toast::error(t!("app.quick_search_failed", e = e), cx),
-        }
+        self.quick_search_opening = Some(cx.spawn(async move |this, cx| {
+            let opened = opening.await;
+            this.update(cx, |this, cx| match opened {
+                Ok((handle, view)) => {
+                    handle
+                        .update(cx, |_, window, cx| {
+                            crate::tray::frameless(window);
+                            transparent_root(window, cx);
+                            window.activate_window()
+                        })
+                        .ok();
+                    this.quick_search = Some((handle, view));
+                }
+                Err(e) => crate::toast::error(t!("app.quick_search_failed", e = e), cx),
+            })
+            .ok();
+        }));
     }
 
     fn close_quick_search(&mut self, cx: &mut App) {
+        // A search still opening is cancelled, so it doesn't show up after closing.
+        self.quick_search_opening = None;
         if let Some((handle, _)) = self.quick_search.take() {
             handle
                 .update(cx, |_, window, _| window.remove_window())

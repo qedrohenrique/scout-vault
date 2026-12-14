@@ -181,7 +181,7 @@ fn param_path(
     segments: usize,
     f: impl Fn(f32) -> (f32, f32),
     close: bool,
-) -> Option<Path<Pixels>> {
+) -> Option<Path> {
     let mut builder = match stroke {
         Some(width) => PathBuilder::stroke(px(width)),
         None => PathBuilder::fill(),
