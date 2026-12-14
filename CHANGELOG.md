@@ -5,6 +5,13 @@ Every change that matters to Scout Vault users. The format follows
 [Semantic Versioning](https://semver.org/). Downloads are on the
 [GitHub Releases](https://github.com/qedrohenrique/scout-vault/releases) page.
 
+## [0.16.1] - 2026-12-14
+
+### Fixed
+- Saving a login no longer duplicates its first website. The server's legacy single-website
+  field was sent back along with the list, and the server added it to the list again.
+  Items that already have a repeated website: remove the copy in the editor and save once.
+
 ## [0.16.0] - 2026-12-06
 
 ### Added
