@@ -1805,7 +1805,10 @@ fn ssh_agent_offers_vault_keys_and_signs_only_when_allowed(cx: &mut TestAppConte
     rest = &rest[4..];
     let signature = {
         use ssh_key::encoding::Decode;
-        ssh_key::Signature::decode(&mut &rest[..len]).unwrap()
+        ssh_key::Signature::decode(
+            &mut ssh_key::encoding::Decoder::from_bytes(&rest[..len]).unwrap(),
+        )
+        .unwrap()
     };
     {
         use signature::Verifier;
