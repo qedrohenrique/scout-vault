@@ -162,7 +162,7 @@ impl AgentKey {
 mod tests {
     use super::*;
     use signature::Verifier;
-    use ssh_key::encoding::Decode;
+    use ssh_key::encoding::{Decode, Decoder};
     use ssh_key::getrandom::SysRng;
     use ssh_key::rand_core::UnwrapErr;
     use ssh_key::{Algorithm, LineEnding, Signature};
@@ -219,7 +219,7 @@ mod tests {
         let (agent, plain) = key(Algorithm::Ed25519);
         assert!(agent.fingerprint.starts_with("SHA256:"));
         let sig = agent.sign(b"session data", 0).unwrap();
-        let sig = Signature::decode(&mut sig.as_slice()).unwrap();
+        let sig = Signature::decode(&mut Decoder::from_bytes(&sig).unwrap()).unwrap();
         assert_eq!(sig.algorithm(), Algorithm::Ed25519);
         plain
             .public_key()
@@ -245,7 +245,7 @@ mod tests {
             (RSA_SHA2_512, HashAlg::Sha512),
         ] {
             let sig = agent.sign(b"data", flags).unwrap();
-            let sig = Signature::decode(&mut sig.as_slice()).unwrap();
+            let sig = Signature::decode(&mut Decoder::from_bytes(&sig).unwrap()).unwrap();
             assert_eq!(sig.algorithm(), Algorithm::Rsa { hash: Some(hash) });
             plain.public_key().key_data().verify(b"data", &sig).unwrap();
         }
