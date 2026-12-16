@@ -117,18 +117,25 @@ pub fn run() {
                     size(px(1100.), px(720.)),
                     cx,
                 ))),
+                // Born hidden in the tray: the window opens asynchronously and
+                // shouldn't flash on screen before `hide_window` runs.
+                show: !hidden,
                 ..base
             };
-            let handle = gpui_kit::open_window(options, cx, |window, cx| {
+            let opening = gpui_kit::open_window(options, cx, |window, cx| {
                 cx.new(|cx| {
                     app::ScoutVaultApp::new(settings::SettingsStore::default_location(), window, cx)
                 })
+            });
+            // The window opens asynchronously; hiding it waits until it exists.
+            cx.spawn(async move |cx| {
+                let handle = opening.await.expect("falha ao abrir a janela");
+                if hidden {
+                    let _ = handle
+                        .0
+                        .update(cx, |_, window, _| tray::hide_window(window));
+                }
             })
-            .expect("falha ao abrir a janela");
-            if hidden {
-                let _ = handle
-                    .0
-                    .update(cx, |_, window, _| tray::hide_window(window));
-            }
+            .detach();
         });
 }

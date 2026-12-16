@@ -24,6 +24,18 @@ const VECTORS: &str = include_str!(concat!(
     "/../scout-vault-core/tests/fixtures/vectors.json"
 ));
 
+/// Waits for a test window to open (opening a window is asynchronous).
+fn open_test_window<T: 'static, E: std::fmt::Debug + 'static>(
+    cx: &mut TestAppContext,
+    opening: gpui_kit::Task<Result<T, E>>,
+) -> T {
+    cx.run_until_parked();
+    cx.foreground_executor()
+        .clone()
+        .block_test(opening)
+        .expect("abrir janela de teste")
+}
+
 fn unlocked_fixture() -> Unlocked {
     let v: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
     let (password, email) = (
@@ -74,14 +86,16 @@ fn switching_to_english_redraws_and_new_screens_follow(cx: &mut TestAppContext) 
     // Starts in Portuguese; switching in Settings changes the screen right away.
     i18n::set(Language::PtBr);
     let unlocked = unlocked_fixture();
-    let (handle, app) = cx.update(|cx| {
-        gpui_kit::open_window(options(), cx, |window, cx| {
-            cx.new(|cx| {
-                ScoutVaultApp::with_unlocked(SettingsStore::in_memory(), unlocked, window, cx)
+    let (handle, app) = {
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(options(), cx, |window, cx| {
+                cx.new(|cx| {
+                    ScoutVaultApp::with_unlocked(SettingsStore::in_memory(), unlocked, window, cx)
+                })
             })
-        })
-        .expect("abrir janela de teste")
-    });
+        });
+        open_test_window(cx, opening)
+    };
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find("vault-sync").label(), Some("Sincronizar"));
@@ -101,12 +115,14 @@ fn switching_to_english_redraws_and_new_screens_follow(cx: &mut TestAppContext) 
     assert_eq!(i18n::current(), Language::En);
 
     // A new screen is born in English.
-    let (login, _) = cx.update(|cx| {
-        gpui_kit::open_window(options(), cx, |window, cx| {
-            cx.new(|cx| ScoutVaultApp::new(SettingsStore::in_memory(), window, cx))
-        })
-        .expect("abrir janela de teste")
-    });
+    let (login, _) = {
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(options(), cx, |window, cx| {
+                cx.new(|cx| ScoutVaultApp::new(SettingsStore::in_memory(), window, cx))
+            })
+        });
+        open_test_window(cx, opening)
+    };
     cx.update_window(login, |_, window, cx| {
         window.render_frame(cx);
         window.click("login-submit", cx);

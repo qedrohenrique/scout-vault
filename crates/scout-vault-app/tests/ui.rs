@@ -76,6 +76,18 @@ fn options() -> WindowOptions {
     }
 }
 
+/// Waits for a test window to open (opening a window is asynchronous).
+fn open_test_window<T: 'static, E: std::fmt::Debug + 'static>(
+    cx: &mut TestAppContext,
+    opening: gpui_kit::Task<Result<T, E>>,
+) -> T {
+    cx.run_until_parked();
+    cx.foreground_executor()
+        .clone()
+        .block_test(opening)
+        .expect("abrir janela de teste")
+}
+
 fn open_app(
     cx: &mut TestAppContext,
     unlocked: Option<Unlocked>,
@@ -83,15 +95,19 @@ fn open_app(
     cx.update(gpui_kit::init);
     // The texts checked here are the Portuguese ones (English lives in `ui_en.rs`).
     scout_vault_app::i18n::set(scout_vault_app::i18n::Language::PtBr);
-    cx.update(|cx| {
-        gpui_kit::open_window(options(), cx, |window, cx| {
-            cx.new(|cx| match unlocked {
-                Some(u) => ScoutVaultApp::with_unlocked(SettingsStore::in_memory(), u, window, cx),
-                None => ScoutVaultApp::new(SettingsStore::in_memory(), window, cx),
+    {
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(options(), cx, |window, cx| {
+                cx.new(|cx| match unlocked {
+                    Some(u) => {
+                        ScoutVaultApp::with_unlocked(SettingsStore::in_memory(), u, window, cx)
+                    }
+                    None => ScoutVaultApp::new(SettingsStore::in_memory(), window, cx),
+                })
             })
-        })
-        .expect("abrir janela de teste")
-    })
+        });
+        open_test_window(cx, opening)
+    }
 }
 
 /// Waits for work that runs outside the GPUI executor (KDF on Tokio).
@@ -170,7 +186,7 @@ fn self_hosted_needs_a_valid_url(cx: &mut TestAppContext) {
         window.render_frame(cx);
         // The URL field only shows up after choosing "Self-hosted server".
         assert!(window.try_find("login-server-url").is_none());
-        window.within("login-server").click(2usize, cx);
+        window.within("login-server").click("Servidor próprio", cx);
         assert!(window.try_find("login-server-url").is_some());
 
         window.click("login-email", cx);
@@ -356,7 +372,7 @@ fn logs_in_through_the_ui_against_a_real_server(cx: &mut TestAppContext) {
 
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.within("login-server").click(2usize, cx);
+        window.within("login-server").click("Servidor próprio", cx);
         window.click("login-server-url", cx);
         window.input(&url, cx);
         window.click("login-email", cx);
@@ -552,11 +568,14 @@ fn appearance_is_saved_and_restored(cx: &mut TestAppContext) {
     store.save(&settings);
 
     cx.update(gpui_kit::init);
-    cx.update(|cx| {
+    let store2 = store.clone();
+    let opening = cx.update(|cx| {
         gpui_kit::open_window(options(), cx, |window, cx| {
-            cx.new(|cx| ScoutVaultApp::new(store.clone(), window, cx))
+            cx.new(|cx| ScoutVaultApp::new(store2, window, cx))
         })
-        .unwrap();
+    });
+    open_test_window(cx, opening);
+    cx.update(|cx| {
         assert!(cx.theme().is_dark());
         assert!(same_color(cx.theme().primary, Accent::Indigo.swatch(true)));
     });
@@ -641,12 +660,14 @@ fn website_icons_show_in_the_list_and_can_be_turned_off(cx: &mut TestAppContext)
     let store = SettingsStore::at(dir.join("settings.json"));
     cx.update(gpui_kit::init);
     let store2 = store.clone();
-    let (handle, app) = cx.update(|cx| {
-        gpui_kit::open_window(options(), cx, |window, cx| {
-            cx.new(|cx| ScoutVaultApp::with_unlocked(store2, unlocked_fixture(), window, cx))
-        })
-        .unwrap()
-    });
+    let (handle, app) = {
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(options(), cx, |window, cx| {
+                cx.new(|cx| ScoutVaultApp::with_unlocked(store2, unlocked_fixture(), window, cx))
+            })
+        });
+        open_test_window(cx, opening)
+    };
     // Logins with a known brand keep the brand; the others get the site's icon.
     let item = cx.update(|cx| {
         let view = app.read(cx).vault_view().cloned().expect("vault aberto");
@@ -702,12 +723,14 @@ fn generator_makes_passphrases_and_usernames(cx: &mut TestAppContext) {
     let store = SettingsStore::at(dir.join("settings.json"));
     cx.update(gpui_kit::init);
     let store2 = store.clone();
-    let (handle, app) = cx.update(|cx| {
-        gpui_kit::open_window(options(), cx, |window, cx| {
-            cx.new(|cx| ScoutVaultApp::with_unlocked(store2, unlocked_fixture(), window, cx))
-        })
-        .unwrap()
-    });
+    let (handle, app) = {
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(options(), cx, |window, cx| {
+                cx.new(|cx| ScoutVaultApp::with_unlocked(store2, unlocked_fixture(), window, cx))
+            })
+        });
+        open_test_window(cx, opening)
+    };
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("vault-generator", cx);
@@ -779,12 +802,14 @@ fn password_generator_follows_options_and_saves_them(cx: &mut TestAppContext) {
     let store = SettingsStore::at(dir.join("settings.json"));
     cx.update(gpui_kit::init);
     let store2 = store.clone();
-    let (handle, app) = cx.update(|cx| {
-        gpui_kit::open_window(options(), cx, |window, cx| {
-            cx.new(|cx| ScoutVaultApp::with_unlocked(store2, unlocked_fixture(), window, cx))
-        })
-        .unwrap()
-    });
+    let (handle, app) = {
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(options(), cx, |window, cx| {
+                cx.new(|cx| ScoutVaultApp::with_unlocked(store2, unlocked_fixture(), window, cx))
+            })
+        });
+        open_test_window(cx, opening)
+    };
 
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -1121,6 +1146,7 @@ fn autotype_asks_when_the_title_does_not_decide(cx: &mut TestAppContext) {
     })
     .unwrap();
     // A HUD apart from the main window: only typeable logins, no title.
+    cx.run_until_parked(); // The popup opens asynchronously.
     let (popup, quick) = cx
         .update(|cx| app.read(cx).quick_search())
         .expect("HUD aberto");
@@ -1163,6 +1189,7 @@ fn autotype_hud_lists_suggestions_first_and_closes(cx: &mut TestAppContext) {
     let (handle, app) = open_app(cx, Some(unlocked_fixture()));
     let _typed = fake_typer(&app, cx);
     let ids = |cx: &mut TestAppContext| {
+        cx.run_until_parked(); // The popup opens asynchronously.
         let (_, quick) = cx.update(|cx| app.read(cx).quick_search()).unwrap();
         cx.update(|cx| {
             quick
@@ -1234,12 +1261,14 @@ fn autotype_can_be_turned_off_and_skip_enter(cx: &mut TestAppContext) {
     let store = SettingsStore::at(dir.join("settings.json"));
     cx.update(gpui_kit::init);
     let s2 = store.clone();
-    let (handle, app) = cx.update(|cx| {
-        gpui_kit::open_window(options(), cx, |window, cx| {
-            cx.new(|cx| ScoutVaultApp::with_unlocked(s2, unlocked_fixture(), window, cx))
-        })
-        .unwrap()
-    });
+    let (handle, app) = {
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(options(), cx, |window, cx| {
+                cx.new(|cx| ScoutVaultApp::with_unlocked(s2, unlocked_fixture(), window, cx))
+            })
+        });
+        open_test_window(cx, opening)
+    };
     let typed = fake_typer(&app, cx);
 
     // Settings: remove the Enter; then turn everything off.
@@ -1320,15 +1349,17 @@ fn open_with_store(
     unlocked: Option<Unlocked>,
 ) -> (AnyWindowHandle, Entity<ScoutVaultApp>) {
     let store = store.clone();
-    cx.update(|cx| {
-        gpui_kit::open_window(options(), cx, |window, cx| {
-            cx.new(|cx| match unlocked {
-                Some(u) => ScoutVaultApp::with_unlocked(store, u, window, cx),
-                None => ScoutVaultApp::new(store, window, cx),
+    {
+        let opening = cx.update(|cx| {
+            gpui_kit::open_window(options(), cx, |window, cx| {
+                cx.new(|cx| match unlocked {
+                    Some(u) => ScoutVaultApp::with_unlocked(store, u, window, cx),
+                    None => ScoutVaultApp::new(store, window, cx),
+                })
             })
-        })
-        .unwrap()
-    })
+        });
+        open_test_window(cx, opening)
+    }
 }
 
 #[gpui_kit::test]
@@ -2562,7 +2593,7 @@ fn creates_edits_and_deletes_through_the_ui(cx: &mut TestAppContext) {
     let (handle, app) = open_app(cx, None);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.within("login-server").click(2usize, cx);
+        window.within("login-server").click("Servidor próprio", cx);
         window.click("login-server-url", cx);
         window.input(&url, cx);
         window.click("login-email", cx);
@@ -2669,7 +2700,7 @@ fn attachments_through_the_ui(cx: &mut TestAppContext) {
     let (handle, app) = open_app(cx, None);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.within("login-server").click(2usize, cx);
+        window.within("login-server").click("Servidor próprio", cx);
         window.click("login-server-url", cx);
         window.input(&url, cx);
         window.click("login-email", cx);
@@ -3094,7 +3125,7 @@ fn folders_through_the_ui(cx: &mut TestAppContext) {
     let (handle, app) = open_app(cx, None);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.within("login-server").click(2usize, cx);
+        window.within("login-server").click("Servidor próprio", cx);
         window.click("login-server-url", cx);
         window.input(&url, cx);
         window.click("login-email", cx);
@@ -3324,7 +3355,7 @@ fn note_with_files_through_the_ui(cx: &mut TestAppContext) {
     let (handle, app) = open_app(cx, None);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.within("login-server").click(2usize, cx);
+        window.within("login-server").click("Servidor próprio", cx);
         window.click("login-server-url", cx);
         window.input(&url, cx);
         window.click("login-email", cx);
@@ -3527,7 +3558,7 @@ fn org_item_through_the_ui(cx: &mut TestAppContext) {
     let (handle, app) = open_app(cx, None);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.within("login-server").click(2usize, cx);
+        window.within("login-server").click("Servidor próprio", cx);
         window.click("login-server-url", cx);
         window.input(&url, cx);
         window.click("login-email", cx);
@@ -3799,7 +3830,7 @@ fn drag_and_drop_through_the_ui(cx: &mut TestAppContext) {
     let (handle, app) = open_app(cx, None);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.within("login-server").click(2usize, cx);
+        window.within("login-server").click("Servidor próprio", cx);
         window.click("login-server-url", cx);
         window.input(&url, cx);
         window.click("login-email", cx);
@@ -4640,7 +4671,7 @@ fn background_sync_picks_up_changes_from_elsewhere(cx: &mut TestAppContext) {
     let (handle, app) = open_app(cx, None);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.within("login-server").click(2usize, cx);
+        window.within("login-server").click("Servidor próprio", cx);
         window.click("login-server-url", cx);
         window.input(&url, cx);
         window.click("login-email", cx);
@@ -4837,7 +4868,7 @@ fn browser_save_and_update_through_the_app(cx: &mut TestAppContext) {
     let (handle, app) = open_with_store(cx, &store, None);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        window.within("login-server").click(2usize, cx);
+        window.within("login-server").click("Servidor próprio", cx);
         window.click("login-server-url", cx);
         window.input(&url, cx);
         window.click("login-email", cx);
@@ -5000,6 +5031,7 @@ fn quick_search_finds_copies_and_fills(cx: &mut TestAppContext) {
             app.update(cx, |a, cx| a.open_quick_search(r, window, cx))
         })
         .unwrap();
+        cx.run_until_parked(); // The popup opens asynchronously.
         cx.update(|cx| app.read(cx).quick_search())
             .expect("busca rápida aberta")
     };
@@ -5080,6 +5112,7 @@ fn quick_search_finds_copies_and_fills(cx: &mut TestAppContext) {
         })
     })
     .unwrap();
+    cx.run_until_parked(); // The popup opens asynchronously.
     let (popup, quick) = cx
         .update(|cx| app.read(cx).quick_search())
         .expect("HUD pedindo a senha");
@@ -5499,6 +5532,7 @@ fn signed_out_shortcut_shows_the_login_in_the_hud(cx: &mut TestAppContext) {
         })
     })
     .unwrap();
+    cx.run_until_parked(); // The popup opens asynchronously.
     let (popup, quick) = cx
         .update(|cx| app.read(cx).quick_search())
         .expect("HUD com login");
