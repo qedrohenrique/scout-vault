@@ -34,7 +34,7 @@ ssh-key = { version = "0.7.0-rc.12", default-features = false, features = ["std"
 signature = "3"
 # gpui-kit with `test-support` pulls in gpui-fast, which pins exact versions
 # of these dependencies; pinning them here makes Cargo's resolver converge.
-taffy = "=0.15.0"
+taffy = "=0.16.1"
 unicode-properties = "=0.1.3"
 zeroize = "1.9.1"
 
